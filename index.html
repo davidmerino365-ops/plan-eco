@@ -335,6 +335,7 @@ if(window.ECO_LANG==="en")document.querySelector("#splash p").textContent="Study
     <!-- HOY -->
     <section id="screen-hoy" class="screen">
       <div id="startBox" class="notice" hidden></div>
+      <div id="groupNote" class="notice" hidden></div>
       <div id="remindBox" class="notice" hidden>
         <div><b>Es hora de tu lectura.</b> Hoy te esperan Ora, Estudia y Comparte.</div>
       </div>
@@ -487,7 +488,7 @@ if(window.ECO_LANG==="en")document.querySelector("#splash p").textContent="Study
     <button class="tab" data-tab="progreso"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V4M19 20v-6"/></svg>Progreso</button>
     <button class="tab" data-tab="retos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3"/></svg>Retos</button>
     <button class="tab" data-tab="favoritos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>Favoritos</button>
-    <button class="tab" data-tab="elena"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10 5 7 4.5 3 5v13.5c4-.5 7 0 9 1.5 2-1.5 5-2 9-1.5V5c-4-.5-7 0-9 1.5zM12 6.5V20"/></svg>E. de White</button>
+    <button class="tab" data-tab="elena"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10 5 7 4.5 3 5v13.5c4-.5 7 0 9 1.5 2-1.5 5-2 9-1.5V5c-4-.5-7 0-9 1.5zM12 6.5V20"/></svg>E. White</button>
     <button class="tab" data-tab="grupo" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.4"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M15.5 14.3c3 0 5.5 2 5.5 5"/></svg>Grupo</button>
   </div>
 </nav>
@@ -708,7 +709,7 @@ function save(){
   try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}
   schedulePush();
 }
-function schedulePush(){if(!DB)return;clearTimeout(pushTimer);pushTimer=setTimeout(push,1500);}
+function schedulePush(){if(NUBE.on){nubePush();return;}if(!DB)return;clearTimeout(pushTimer);pushTimer=setTimeout(push,1500);}
 function privateDoc(){
   var days={};
   Object.keys(S.days).forEach(function(k){
@@ -1130,25 +1131,90 @@ $("egwBody").addEventListener("click",function(ev){if(ev.target.id==="egwRetry")
   });
 })();
 
+/* ---------- Grupo anónimo en planeco.online (Supabase) ----------
+   Solo viajan números. La clave al azar de este teléfono permite cambiar o borrar los propios y nunca se muestra a nadie. */
+var NUBE={
+  url:"https://jozqlahxtcxxuxqjzndp.supabase.co/rest/v1/rpc/",key:"sb_publishable_aPKcsFW4LVajFjQid5feTQ_NECP4u8h",
+  on:window.top===window&&!(window.claude&&window.claude.use),ok:false,id:null,timer:null,at:0,busy:false
+};
+function lsGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}
+function lsSet(k,v){try{if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch(e){}}
+function nubeCall(fn,body){
+  var c=window.AbortController?new AbortController():null,t=setTimeout(function(){if(c)c.abort();},12000);
+  return fetch(NUBE.url+fn,{method:"POST",headers:{"Content-Type":"application/json",apikey:NUBE.key},body:JSON.stringify(body),signal:c?c.signal:undefined})
+    .then(function(x){if(!x.ok)throw new Error(x.status);return x.text();}).then(function(x){clearTimeout(t);return x?JSON.parse(x):null;},function(e){clearTimeout(t);throw e;});
+}
+function nubeId(){
+  if(NUBE.id)return NUBE.id;
+  var v=lsGet("eco-grupo-id");
+  if(!v){
+    if(window.crypto&&crypto.randomUUID)v=crypto.randomUUID();
+    else{var b=crypto.getRandomValues(new Uint8Array(16));b[6]=b[6]&15|64;b[8]=b[8]&63|128;v=[].map.call(b,function(x){return ("0"+x.toString(16)).slice(-2);}).join("").replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/,"$1-$2-$3-$4-$5");}
+    lsSet("eco-grupo-id",v);
+    if(lsGet("eco-grupo-id")!==v)return null; /* sin memoria en este navegador no se cuenta, para no duplicar */
+  }
+  return NUBE.id=v;
+}
+function nubePush(){if(!NUBE.on||!NUBE.ok||!S.share)return;clearTimeout(NUBE.timer);NUBE.timer=setTimeout(nubeSend,1500);}
+function nubeSend(){
+  if(!NUBE.on||!NUBE.ok||!S.share)return Promise.resolve();
+  var st=stats(),dentro=lsGet("eco-grupo-dentro")==="1";
+  if(!dentro&&!(st.o||st.e||st.c))return Promise.resolve(); /* se cuenta a quien ya marcó algo, no a quien solo mira */
+  var id=nubeId();if(!id)return Promise.resolve();
+  var d=participantDoc();
+  return nubeCall("eco_guardar",{p_id:id,p_ciclo:d.ciclo,p_fecha:d.fecha,p_o:d.hoy.o,p_e:d.hoy.e,p_c:d.hoy.c,p_racha:d.streak,p_mejor:d.best,p_dias:d.dias,p_caps:d.caps,p_etapa:d.etapa})
+    .then(function(){lsSet("eco-grupo-dentro","1");NUBE.at=0;if(!S.share)nubeOut();else if(!$("screen-grupo").hidden)nubeLoad();}).catch(function(){});
+}
+function nubeOut(){
+  clearTimeout(NUBE.timer);var id=lsGet("eco-grupo-id");if(!id||lsGet("eco-grupo-dentro")!=="1")return;
+  nubeCall("eco_salir",{p_id:id}).then(function(){lsSet("eco-grupo-dentro",null);lsSet("eco-grupo-sale",null);NUBE.at=0;}).catch(function(){lsSet("eco-grupo-sale","1");});
+}
+function nubeLoad(){
+  if(NUBE.busy||Date.now()-NUBE.at<30000)return;NUBE.busy=true;
+  nubeCall("eco_grupo",{p_ciclo:CICLOS[S.startVer].name,p_fecha:todayStr()}).then(function(a){G=a;gStatus="ready";NUBE.at=Date.now();}).catch(function(){NUBE.at=Date.now();if(gStatus!=="ready")gStatus="error";}).then(function(){NUBE.busy=false;renderGroup();});
+}
+function nubeNote(){
+  var el=$("groupNote");el.hidden=NUBE.nota!==true;if(el.hidden||el.innerHTML)return;
+  el.innerHTML='<div><b>'+TR("Nuevo: el avance del grupo.","New: the group’s progress.")+'</b> '+TR("Tu avance se suma a los totales de todos, solo en números. Nadie ve tu nombre ni tus notas.","Your progress is added to everyone’s totals, in numbers only. No one sees your name or your notes.")+'</div><div class="row"><button id="gnOk" class="btn primary sm" type="button">'+TR("Entendido","Got it")+'</button><button id="gnNo" class="btn sm" type="button">'+TR("No participar","Don’t take part")+'</button></div>';
+  $("gnOk").addEventListener("click",function(){NUBE.nota=false;NUBE.ok=true;lsSet("eco-grupo-aviso","ok");nubeNote();nubePush();});
+  $("gnNo").addEventListener("click",function(){NUBE.nota=false;NUBE.ok=true;lsSet("eco-grupo-aviso","ok");S.share=false;save();nubeNote();});
+}
+function nubeStart(){
+  document.querySelector('.tab[data-tab="grupo"]').hidden=false;
+  var v=lsGet("eco-grupo-aviso");
+  NUBE.ok=!!v;NUBE.nota=!v&&S.share;if(!v)lsSet("eco-grupo-aviso","visto");
+  nubeNote();
+  if(lsGet("eco-grupo-sale")==="1"&&!S.share)nubeOut();
+  nubePush();
+}
+/* Los mismos totales, calculados aquí cuando la app corre dentro de Claude */
+function totales(GG,t){
+  var a={n:GG.length,act:0,o:0,e:0,c:0,full:0,dias:0,racha:0,mejor:0,caps:0,etapas:{}};
+  GG.forEach(function(x){
+    if(x.fecha===t)a.act++;
+    if(x.hoy&&x.hoy.f===t){if(x.hoy.o)a.o++;if(x.hoy.e)a.e++;if(x.hoy.c)a.c++;if(x.hoy.o&&x.hoy.e&&x.hoy.c)a.full++;}
+    a.dias+=x.dias||0;a.racha+=x.streak||0;if((x.best||0)>a.mejor)a.mejor=x.best||0;a.caps+=x.caps||0;
+    var e=x.etapa||0;a.etapas[e]=(a.etapas[e]||0)+1;
+  });
+  return a;
+}
+
 /* ---------- Grupo ---------- */
 function renderGroup(){
+  if(NUBE.on&&!$("screen-grupo").hidden)nubeLoad();
   var el=$("groupBody");
   if(gStatus==="init"){el.innerHTML='<div class="empty">'+TR("Conectando con el grupo…","Connecting to the group…")+'</div>';return;}
   if(gStatus==="off"){el.innerHTML='<div class="panel"><h2>'+TR("Grupo","Group")+'</h2><p class="note">'+TR("Las estadísticas del grupo aparecen cuando abres esta app con tu cuenta de Claude desde el enlace compartido. Mientras tanto, tu progreso se guarda en este dispositivo.","Group statistics appear when you open this app with your Claude account from the shared link. In the meantime, your progress is saved on this device.")+'</p></div>';return;}
-  if(gStatus==="error"){el.innerHTML='<div class="panel"><h2>'+TR("Grupo","Group")+'</h2><p class="note">'+TR("No se pudieron cargar las estadísticas. Vuelve a abrir la app en un momento.","The statistics couldn’t be loaded. Open the app again in a moment.")+'</p></div>';return;}
-  var cn=CICLOS[S.startVer].name,GG=G.filter(function(x){return (x.ciclo||"2026")===cn;});
-  var t=todayStr(),n=GG.length;
-  var act=0,so=0,se=0,sc=0,sd=0,ss=0,best=0,caps=0,full=0,byStage={};
-  GG.forEach(function(x){
-    if(x.fecha===t)act++;
-    if(x.hoy&&x.hoy.f===t){if(x.hoy.o)so++;if(x.hoy.e)se++;if(x.hoy.c)sc++;if(x.hoy.o&&x.hoy.e&&x.hoy.c)full++;}
-    sd+=x.dias||0;ss+=x.streak||0;if((x.best||0)>best)best=x.best||0;caps+=x.caps||0;
-    var e=x.etapa||0;byStage[e]=(byStage[e]||0)+1;
-  });
+  if(gStatus==="error"){
+    el.innerHTML='<div class="panel"><h2>'+TR("Grupo","Group")+'</h2><p class="note">'+TR("No se pudieron cargar los totales. Revisa tu conexión.","The totals couldn’t be loaded. Check your connection.")+'</p>'+(NUBE.on?'<div class="row"><button id="gRetry" class="btn" type="button">'+TR("Intentar otra vez","Try again")+'</button></div>':'')+'</div>';
+    if($("gRetry"))$("gRetry").addEventListener("click",function(){gStatus="init";NUBE.at=0;renderGroup();});return;
+  }
+  var cn=CICLOS[S.startVer].name,t=todayStr(),A=NUBE.on?G:totales(G.filter(function(x){return (x.ciclo||"2026")===cn;}),t);
+  var n=A.n,act=A.act,so=A.o,se=A.e,sc=A.c,full=A.full,sd=A.dias,ss=A.racha,best=A.mejor,caps=A.caps,byStage=A.etapas||{};
   var h="";
-  if(!canWrite){h+='<div class="notice warn"><div>'+TR("Puedes ver las estadísticas, pero tu avance no se suma. Pide que te den acceso como colaborador.","You can see the statistics, but your progress isn’t counted. Ask for collaborator access.")+'</div></div>';}
+  if(!NUBE.on&&!canWrite){h+='<div class="notice warn"><div>'+TR("Puedes ver las estadísticas, pero tu avance no se suma. Pide que te den acceso como colaborador.","You can see the statistics, but your progress isn’t counted. Ask for collaborator access.")+'</div></div>';}
   h+='<div class="tiles"><div class="tile"><b>'+n+'</b><span>'+TR("participantes</span>","participants</span>")+'</div><div class="tile"><b>'+act+'</b><span>'+TR("activos hoy","active today")+'</span></div><div class="tile"><b>'+full+'</b><span>'+TR("completaron el día hoy","completed the day today")+'</span></div></div>';
-  if(!n){h+='<div class="empty">'+TR("Aún no hay participantes. Cuando alguien abra la app con su cuenta y deje activada la opción de grupo en Ajustes, aparecerá aquí.","No participants yet. When someone opens the app with their account and leaves the group option on in Settings, they will appear here.")+'</div>';el.innerHTML=h;return;}
+  if(!n){h+='<div class="empty">'+(preStart()?TR("Los totales del grupo empiezan el 1 de enero, cuando todos comiencen a marcar su lectura.","The group’s totals begin on January 1, when everyone starts marking their reading."):TR("Aún no hay lecturas marcadas. Marca la tuya y serás el primero.","No readings marked yet. Mark yours and be the first."))+'</div>';el.innerHTML=h;return;}
   function pct(x){return Math.round(x*100/n);}
   h+='<div class="panel"><h2>'+TR("Lectura de hoy</h2>","Today’s reading</h2>")+'<div class="bars">';
   [[STEPS[0].name,"var(--ora)",so],[STEPS[1].name,"var(--estudia)",se],[STEPS[2].name,"var(--comparte)",sc]].forEach(function(r){
@@ -1163,10 +1229,11 @@ function renderGroup(){
   keys.forEach(function(k){
     h+='<div class="bar"><div class="barhead"><span>'+esc(STAGES[k]?STAGES[k].name:"")+'</span><span>'+byStage[k]+'</span></div><div class="meter"><div class="fill" style="width:'+(byStage[k]*100/mx)+'%"></div></div></div>';
   });
-  h+='</div><p class="note">'+TR("Ciclo ","Cycle ")+''+esc(cn)+''+TR(". Las estadísticas son anónimas y se actualizan cuando cada persona marca su avance.",". Statistics are anonymous and update when each person marks their progress.")+'</p></div>';
+  h+='</div><p class="note">'+TR("Ciclo ","Cycle ")+''+esc(cn)+''+TR(". Los totales son anónimos: nadie ve nombres ni notas. Puedes dejar de participar en Ajustes.",". The totals are anonymous: no one sees names or notes. You can stop taking part in Settings.")+'</p></div>';
   el.innerHTML=h;
 }
 function connectDb(){
+  if(NUBE.on){nubeStart();return;}
   try{
     if(!window.claude||!window.claude.use){gStatus="off";renderGroup();return;}
     Promise.all([window.claude.use("db"),window.claude.use("user")]).then(function(r){
@@ -1214,8 +1281,8 @@ function renderSettings(){
   $("remOn").checked=!!S.remind.on;$("remTime").value=S.remind.time||"07:00";
   $("shareOn").checked=!!S.share;
   $("calLink").href=calLink();
-  $("groupPanel").hidden=!(DB&&canWrite);
-  $("dataNote").textContent=DB?TR("Tus notas se guardan en este dispositivo. Tu progreso, favoritos y retos también se guardan en tu cuenta para que los recuperes en otro teléfono. Nadie más los ve.","Your notes are saved on this device. Your progress, favorites and challenges are also saved in your account so you can recover them on another phone. No one else sees them."):TR("Tu progreso, tus notas y tus favoritos se guardan en este teléfono o computadora. Nadie más los ve.","Your progress, notes and favorites are saved on this phone or computer. No one else sees them.");
+  $("groupPanel").hidden=!(NUBE.on||DB&&canWrite);
+  $("dataNote").textContent=DB?TR("Tus notas se guardan en este dispositivo. Tu progreso, favoritos y retos también se guardan en tu cuenta para que los recuperes en otro teléfono. Nadie más los ve.","Your notes are saved on this device. Your progress, favorites and challenges are also saved in your account so you can recover them on another phone. No one else sees them."):TR("Tu progreso, tus notas y tus favoritos se guardan en este teléfono o computadora. Nadie más los ve.","Your progress, notes and favorites are saved on this phone or computer. No one else sees them.")+(NUBE.on&&S.share?" "+TR("Al grupo solo se envían números, sin tu nombre.","Only numbers, without your name, are sent to the group."):"");
 }
 $("remOn").addEventListener("change",function(e){S.remind.on=e.target.checked;save();});
 $("remTime").addEventListener("change",function(e){if(e.target.value){S.remind.time=e.target.value;save();$("calLink").href=calLink();}});
@@ -1223,6 +1290,7 @@ $("shareOn").addEventListener("change",function(e){
   S.share=e.target.checked;save();
   if(DB&&!S.share){DB.doc("participantes/"+UID).delete().then(function(){joined=false;}).catch(function(){});}
   if(S.share){joined=true;}
+  if(NUBE.on){NUBE.nota=false;NUBE.ok=true;lsSet("eco-grupo-aviso","ok");nubeNote();if(S.share)nubePush();else nubeOut();}
 });
 var wipeTimer=null;
 $("wipe").addEventListener("click",function(){
@@ -1232,7 +1300,7 @@ $("wipe").addEventListener("click",function(){
     wipeTimer=setTimeout(function(){b.removeAttribute("data-armed");b.textContent=TR("Borrar progreso y notas","Erase progress and notes");},4000);
   }else{
     clearTimeout(wipeTimer);
-    S.days={};S.fav=[];S.grace={};S.graceUsed=null;S.retos={};S.cel={};S.dismiss=null;save();
+    S.days={};S.fav=[];S.grace={};S.graceUsed=null;S.retos={};S.cel={};S.dismiss=null;save();if(NUBE.on)nubeOut();
     b.removeAttribute("data-armed");b.textContent=TR("Borrar progreso y notas","Erase progress and notes");
     renderToday();updateChip();
   }
