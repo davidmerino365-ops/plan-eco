@@ -1282,6 +1282,9 @@ function burst(n){
   requestAnimationFrame(f);
 }
 
+/* El juego abre en la misma pestaña (para poder volver con «atrás») y en el mismo idioma */
+document.querySelectorAll(".gamebtn").forEach(function(a){a.href="https://juego.planeco.online/?de=plan&lang="+LANG;if(window.top===window)a.removeAttribute("target");});
+
 /* ---------- Navegación ---------- */
 var SCREENS=["hoy","progreso","retos","favoritos","elena","grupo","ajustes"];
 function show(tab){
